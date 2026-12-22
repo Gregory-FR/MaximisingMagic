@@ -1,11 +1,12 @@
 # Maximising Magic
 
-A Magic: The Gathering life tracker that remembers who wins the most.
+A Magic: The Gathering life tracker for 2–4 players that remembers who wins the most.
 
 1. Everyone has an account and adds their decks. The commander's art is their icon.
 2. One player picks a deck and taps **Host game**. Their device becomes the hub and shows a QR code.
 3. Everyone else picks a deck, taps **Scan to join** and scans it.
-4. The hub lies on the table and tracks life: tap for 1, hold for 10. Other phones follow live.
+4. The hub lies on the table and tracks life: tap for 1, hold for 10.
+   Tap your icon to add commander damage (which also comes off your life) and poison. Other phones follow live.
 5. The host records the winner, and **Standings** updates for everyone.
 
 ## Run it locally

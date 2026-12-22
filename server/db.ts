@@ -50,7 +50,18 @@ await db.executeMultiple(`
     deck_id TEXT NOT NULL REFERENCES decks(id),
     seat INTEGER NOT NULL,
     life INTEGER NOT NULL,
+    poison INTEGER NOT NULL DEFAULT 0,
+    commander_damage TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (game_id, user_id)
   );
   CREATE INDEX IF NOT EXISTS game_players_user ON game_players(user_id);
 `)
+
+// Databases created before these columns existed.
+const { rows: columns } = await db.execute('PRAGMA table_info(game_players)')
+if (!columns.some((column) => column.name === 'poison')) {
+  await db.batch([
+    'ALTER TABLE game_players ADD COLUMN poison INTEGER NOT NULL DEFAULT 0',
+    `ALTER TABLE game_players ADD COLUMN commander_damage TEXT NOT NULL DEFAULT '{}'`,
+  ], 'write')
+}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, type ReactNode } from 'react'
-import type { Commander } from '../../shared/types.ts'
+import type { Commander, Player } from '../../shared/types.ts'
 
 /** A commander's art, or their initial when there is none. */
 export function Art({ commander, className = '' }: { commander: Commander; className?: string }) {
@@ -8,6 +8,28 @@ export function Art({ commander, className = '' }: { commander: Commander; class
       {commander.name[0]}
       {commander.image && <img src={commander.image} alt="" draggable={false} onError={(e) => { e.currentTarget.hidden = true }} />}
     </span>
+  )
+}
+
+export const PoisonDrop = () => (
+  <svg className="drop" viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M12 2C9 7 5 11 5 15a7 7 0 0 0 14 0c0-4-4-8-7-13z" />
+  </svg>
+)
+
+/** The commander damage and poison a player has taken so far; nothing while it is all zero. */
+export function Badges({ player, players }: { player: Player; players: Player[] }) {
+  return (
+    <>
+      {players.filter((p) => player.commanderDamage[p.userId]).map((p) => (
+        <span key={p.userId} className="badge" role="img" aria-label={`${player.commanderDamage[p.userId]} commander damage from ${p.username}`}>
+          <Art commander={p.commander} />{player.commanderDamage[p.userId]}
+        </span>
+      ))}
+      {player.poison > 0 && (
+        <span className="badge" role="img" aria-label={`${player.poison} poison`}><PoisonDrop />{player.poison}</span>
+      )}
+    </>
   )
 }
 

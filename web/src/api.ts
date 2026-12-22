@@ -35,6 +35,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ...(token && { Authorization: `Bearer ${token}` }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
+      keepalive: method === 'PUT', // finish saving life totals even if the app is closed
       signal: AbortSignal.timeout(20_000),
     })
     text = await res.text()

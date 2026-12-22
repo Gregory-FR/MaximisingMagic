@@ -153,15 +153,62 @@ form { display: grid; gap: 14px; }
 .plus { inset: 0 0 0 50%; text-align: right; }
 .minus:active, .plus:active { background: #eaf6f32e; }
 .life {
-  position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none;
-  font: 700 min(58cqmin, 34cqmax)/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 2px 14px #000c;
+  position: absolute; inset: 0 0 20px; display: grid; place-items: center; pointer-events: none;
+  font: 700 min(54cqmin, 34cqmax)/1 var(--display); font-variant-numeric: tabular-nums; text-shadow: 0 0 3px #000, 0 2px 14px #000c;
 }
 .recent { position: absolute; top: 7%; left: 0; right: 0; text-align: center; font: 700 30px/1 var(--display); pointer-events: none; text-shadow: 0 0 3px #000, 0 1px 8px #000; }
 .nameplate {
-  position: absolute; bottom: 5%; left: 8%; right: 8%; display: flex; align-items: center; justify-content: center; gap: 8px;
-  font-weight: 600; pointer-events: none; text-shadow: 0 1px 6px #000; overflow-wrap: anywhere;
+  position: absolute; bottom: 2px; left: 50%; transform: translateX(-50%); max-width: 96%; min-height: 56px; padding: 4px 8px;
+  display: flex; align-items: center; gap: 7px; background: none; font-size: 16px; text-shadow: 0 1px 6px #000;
 }
-.nameplate .art { width: 34px; height: 34px; font-size: 18px; box-shadow: 0 0 0 2px var(--ink); }
+.who { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nameplate .who { min-width: 32px; }
+.add-icon { position: relative; flex: none; margin-right: 3px; }
+.add-icon .art { width: 44px; height: 44px; font-size: 22px; box-shadow: 0 0 0 2px var(--ink); }
+.add-icon b {
+  position: absolute; right: -5px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%;
+  background: var(--accent); color: var(--on-accent); font: 700 19px/19px var(--display); text-align: center; text-shadow: none;
+}
+.badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.badges:not(:empty) { padding-top: 6px; }
+.badge {
+  display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 9px 3px 4px; border-radius: 15px;
+  background: #04100edd; font: 700 20px/1 var(--display); text-shadow: none;
+}
+.badge .art { width: 24px; height: 24px; font-size: 14px; box-shadow: 0 0 0 1px var(--ink); }
+.drop { width: 20px; height: 24px; fill: #b6e34a; }
+
+/* Commander damage and poison, turned to face whoever opened it. */
+.counters {
+  --long: 100dvw;
+  position: fixed; inset: 50% auto auto 50%; margin: 0; padding: 0; border: 1px solid var(--line); border-radius: 16px;
+  width: min(var(--tiles) * 150px + 26px, var(--long) - 28px); height: 306px; max-width: none; max-height: none;
+  transform: translate(-50%, -50%) rotate(var(--turn)); overflow: hidden; background: var(--ground); color: var(--ink);
+  user-select: none; -webkit-user-select: none;
+}
+.counters.sideways { --long: 100dvh; }
+.counters::backdrop { background: #04100ea6; }
+.counters-body { height: 100%; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.counters header { display: flex; align-items: center; gap: 10px; }
+.counters header .art { width: 40px; height: 40px; font-size: 20px; }
+.counters h2 { font-size: 28px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.counters header output { flex: 1 0 auto; color: var(--soft); }
+.counters .done { min-height: 44px; background: var(--ink); color: var(--ground); }
+.tiles { flex: 1; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 9px; }
+.tile { display: grid; grid-template: minmax(0, 1fr) 52px / 1fr 1fr; gap: 2px; border-radius: 11px; overflow: hidden; }
+.tile-art { grid-column: 1 / -1; position: relative; overflow: hidden; background: #1d3a12; text-shadow: 0 0 4px #000; }
+.tile-art .cover { background: var(--line); }
+.tile-art .cover img { object-position: 50% 25%; }
+.tile-art .cover::after { content: ''; position: absolute; inset: 0; background: linear-gradient(#04100e99, #04100e00 35%, #04100ee0); }
+.tile-art .drop { position: absolute; inset: 0 0 24px; margin: auto; width: 64px; height: 64px; }
+.tile-art .who { position: absolute; top: 7px; left: 10px; right: 8px; font-weight: 600; font-size: 15px; }
+.tile-art output { position: absolute; left: 10px; bottom: 5px; font: 700 54px/1 var(--display); }
+.tile-art small { margin-left: 5px; font: 600 15px Barlow, sans-serif; color: inherit; }
+.tile button { min-height: 0; padding: 0; border-radius: 0; font: 700 34px/1 var(--display); touch-action: none; }
+.tile button:active { background: var(--line); }
+.tile button:disabled { opacity: 1; color: #eaf6f355; }
+.tile.lethal { box-shadow: 0 0 0 3px var(--accent); }
+.tile.lethal output { color: var(--accent); }
 .pick { position: absolute; inset: 0; border-radius: 0; background: none; }
 .hub {
   position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); white-space: nowrap;

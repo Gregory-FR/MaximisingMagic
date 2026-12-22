@@ -37,6 +37,8 @@ export async function getGame(gameId: string): Promise<Game> {
       commander: toCommander(row),
       seat: Number(row.seat),
       life: Number(row.life),
+      poison: Number(row.poison),
+      commanderDamage: JSON.parse(String(row.commander_damage)),
     })),
   }
 }
@@ -142,17 +144,23 @@ export async function startGame(userId: string, gameId: string) {
   })
 }
 
+const isCounter = (n: unknown) => Number.isInteger(n) && (n as number) >= 0 && (n as number) <= 9999
+
 function tableUpdates(game: Game, input: unknown) {
   const ids = new Set(game.players.map((p) => p.userId))
+  const isDamage = (damage: unknown, victim: string) =>
+    !!damage && typeof damage === 'object' && Object.entries(damage).every(([from, n]) =>
+      from !== victim && game.players.some((p) => p.userId === from) && isCounter(n))
   const valid = Array.isArray(input) && input.length === ids.size &&
     input.every((p) => p && ids.delete(p.userId) &&
       Number.isInteger(p.life) && Math.abs(p.life) <= 99999 &&
+      isCounter(p.poison) && isDamage(p.commanderDamage, p.userId) &&
       Number.isInteger(p.seat) && p.seat >= 0 && p.seat < MAX_PLAYERS)
   if (!valid) throw new HttpError(400, 'Invalid table state.')
   return (input as TableState).map((p) => ({
-    sql: `UPDATE game_players SET life = ?, seat = ? WHERE game_id = ? AND user_id = ?
+    sql: `UPDATE game_players SET life = ?, poison = ?, commander_damage = ?, seat = ? WHERE game_id = ? AND user_id = ?
           AND EXISTS (SELECT 1 FROM games WHERE id = ? AND status = 'active')`,
-    args: [p.life, p.seat, game.id, p.userId, game.id],
+    args: [p.life, p.poison, JSON.stringify(p.commanderDamage), p.seat, game.id, p.userId, game.id],
   }))
 }
 

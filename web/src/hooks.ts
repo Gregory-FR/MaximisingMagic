@@ -41,7 +41,7 @@ export function useLiveGame(initial: Game) {
  */
 export function useTable(game: Game) {
   const [table, setTable] = useState<TableState>(() =>
-    game.players.map(({ userId, life }, seat) => ({ userId, life, seat })))
+    game.players.map(({ userId, life, poison, commanderDamage }, seat) => ({ userId, life, poison, commanderDamage, seat })))
   const [offline, setOffline] = useState(false)
   const latest = useRef(table)
   const dirty = useRef(false)
@@ -51,8 +51,7 @@ export function useTable(game: Game) {
     if (sending.current) return
     sending.current = true
     while (dirty.current) {
-      await new Promise((done) => setTimeout(done, 250)) // gather quick taps into one request
-      dirty.current = false
+      dirty.current = false // taps made during this request go together in the next one
       try {
         await api.saveTable(game.id, latest.current)
         setOffline(false)

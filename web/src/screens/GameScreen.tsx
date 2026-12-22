@@ -1,6 +1,6 @@
-import type { Game, User } from '../../../shared/types.ts'
+import { isOut, type Game, type User } from '../../../shared/types.ts'
 import { useKeepAwake, useLiveGame } from '../hooks.ts'
-import { Art } from '../ui.tsx'
+import { Art, Badges } from '../ui.tsx'
 import { Lobby } from './Lobby.tsx'
 import { Table } from './Table.tsx'
 
@@ -53,9 +53,10 @@ function Follow({ game, me, onHome }: Pick<Props, 'me' | 'onHome'> & { game: Gam
       <p>Life is tracked on {host.username}’s device.</p>
       <ul className="players">
         {game.players.map((p) => (
-          <li key={p.userId} className={`row ${p.life <= 0 ? 'out' : ''}`}>
+          <li key={p.userId} className={`row ${isOut(p) ? 'out' : ''}`}>
             <Art commander={p.commander} />
-            <span><strong>{p.username}{p.userId === me.id && ' (you)'}</strong><small>{p.commander.name}</small></span>
+            <span><strong>{p.username}{p.userId === me.id && ' (you)'}</strong><small>{p.commander.name}</small>
+              <span className="badges"><Badges player={p} players={game.players} /></span></span>
             <output>{p.life}</output>
           </li>
         ))}

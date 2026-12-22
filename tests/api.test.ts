@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { after, before, test } from 'node:test'
 import WebSocket from 'ws'
-import type { Deck, Game, Stats, User } from '../shared/types.ts'
+import { isOut, type Deck, type Game, type Stats, type User } from '../shared/types.ts'
 
 process.env.DATABASE_URL = `file:${mkdtempSync(`${tmpdir()}/magic-`)}/test.db`
 const { buildServer } = await import('../server/app.ts')
@@ -45,7 +45,7 @@ async function table(prefix: string, size: number) {
 }
 
 const lives = (players: { id: string }[], ...life: number[]) =>
-  players.map((p, seat) => ({ userId: p.id, life: life[seat], seat }))
+  players.map((p, seat) => ({ userId: p.id, life: life[seat], seat, poison: 0, commanderDamage: {} }))
 
 test('accounts: duplicate names, wrong passwords and missing tokens are refused', async () => {
   await player('Jace')
@@ -90,6 +90,15 @@ test('a full game: join, live life totals, winner, standings', async () => {
   assert.equal((await call(host.token, 'PUT', `/games/${game.id}/table`, state)).status, 204)
   await until((g) => g.players[1].life === 33 && g.players[3].life === -2)
 
+  const [attacker, victim] = [host.id, guests[0].id]
+  const hit = (counters: object) => state.map((s) => s.userId === victim ? { ...s, ...counters } : s)
+  const save = async (table: unknown) => (await call(host.token, 'PUT', `/games/${game.id}/table`, table)).status
+  assert.equal(await save(hit({ commanderDamage: { [victim]: 3 } })), 400)
+  assert.equal(await save(hit({ commanderDamage: { stranger: 3 } })), 400)
+  assert.equal(await save(hit({ poison: -1 })), 400)
+  assert.equal(await save(hit({ poison: 4, commanderDamage: { [attacker]: 7 } })), 204)
+  await until((g) => g.players[1].poison === 4 && g.players[1].commanderDamage[attacker] === 7)
+
   const late = await player('late')
   assert.equal((await call(late.token, 'POST', '/games/join', { code: game.code, deckId: late.deckId })).status, 409)
   assert.equal((await call(guests[0].token, 'GET', '/games/current')).body.id, game.id)
@@ -122,7 +131,7 @@ test('draws and abandoned games give nobody a win', async () => {
 })
 
 test('a table cannot be overfilled by simultaneous scans', async () => {
-  const { game } = await table('crowd', 5)
+  const { game } = await table('crowd', 3)
   const extra = await Promise.all(['x1', 'x2', 'x3'].map(player))
   const results = await Promise.all(extra.map((p) =>
     call(p.token, 'POST', '/games/join', { code: game.code, deckId: p.deckId })))
@@ -135,4 +144,12 @@ test('guests can leave the lobby, and strangers cannot see a game', async () => 
   assert.equal((await call(guests[0].token, 'POST', `/games/${game.id}/leave`)).status, 404)
   const current: Game = (await call(host.token, 'GET', '/games/current')).body
   assert.equal(current.players.length, 2)
+})
+
+test('a player is out at 0 life, 10 poison or 21 damage from a single commander', () => {
+  const fine = { life: 1, poison: 9, commanderDamage: { a: 20, b: 20 } }
+  assert.equal(isOut(fine), false)
+  assert.equal(isOut({ ...fine, life: 0 }), true)
+  assert.equal(isOut({ ...fine, poison: 10 }), true)
+  assert.equal(isOut({ ...fine, commanderDamage: { a: 21 } }), true)
 })
