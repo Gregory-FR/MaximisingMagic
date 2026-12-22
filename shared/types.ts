@@ -31,6 +31,8 @@ export interface Game {
   startingLife: number
   /** Set once finished. Null on a finished game means a draw. */
   winnerId: string | null
+  /** The turn the game ended on, if anyone chose to record it. */
+  finalTurn: number | null
   /** Ordered by seat. */
   players: Player[]
 }
@@ -44,6 +46,7 @@ export interface PastGame {
   id: string
   finishedAt: number
   winnerId: string | null
+  finalTurn: number | null
   players: { userId: string; username: string; commander: Commander }[]
 }
 export interface Stats {
@@ -56,6 +59,7 @@ export interface Stats {
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 4
 export const LETHAL_COMMANDER_DAMAGE = 21
+export const MAX_TURN = 999
 export const LETHAL_POISON = 10
 export const STARTING_LIFE = [20, 25, 30, 40] as const
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'

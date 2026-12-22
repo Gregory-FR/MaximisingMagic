@@ -7,7 +7,7 @@ A Magic: The Gathering life tracker for 2–4 players that remembers who wins th
 3. Everyone else picks a deck, taps **Scan to join** and scans it.
 4. The hub lies on the table and tracks life: tap for 1, hold for 10.
    Tap your icon to add commander damage (which also comes off your life) and poison. Other phones follow live.
-5. The host records the winner, and **Standings** updates for everyone.
+5. The host records the winner. The winner (or host) can add the turn it ended on, or skip it. **Standings** then updates for everyone.
 
 ## Run it locally
 

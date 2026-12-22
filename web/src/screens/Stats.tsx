@@ -56,7 +56,7 @@ export function StatsScreen({ me, onBack }: { me: User; onBack: () => void }) {
             return (
               <li key={g.id} className="row">
                 {winner ? <Art commander={winner.commander} /> : <span className="art" aria-hidden="true">=</span>}
-                <span><strong>{winner ? `${winner.username} won` : 'Draw'}</strong><small>{winner ? `against ${others}` : others}</small></span>
+                <span><strong>{winner ? `${winner.username} won` : 'Draw'}</strong><small>{winner ? `against ${others}` : others}{g.finalTurn && `. Ended on turn ${g.finalTurn}.`}</small></span>
                 <time dateTime={new Date(g.finishedAt).toISOString()}>
                   {new Date(g.finishedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })}
                 </time>

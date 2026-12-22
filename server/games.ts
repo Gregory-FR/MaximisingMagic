@@ -1,6 +1,6 @@
 import { randomInt, randomUUID } from 'node:crypto'
 import {
-  CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, MIN_PLAYERS, STARTING_LIFE,
+  CODE_ALPHABET, CODE_LENGTH, MAX_PLAYERS, MAX_TURN, MIN_PLAYERS, STARTING_LIFE,
   type Game, type GameStatus, type Stats, type TableState,
 } from '../shared/types.ts'
 import { db } from './db.ts'
@@ -30,6 +30,7 @@ export async function getGame(gameId: string): Promise<Game> {
     status: game.status as GameStatus,
     startingLife: Number(game.starting_life),
     winnerId: game.winner_id as string | null,
+    finalTurn: game.final_turn as number | null,
     players: players.rows.map((row) => ({
       userId: String(row.user_id),
       username: String(row.username),
@@ -184,6 +185,18 @@ export async function finishGame(userId: string, gameId: string, body: unknown) 
   ], 'write')
 }
 
+/** Optional extra after the game, from the winner or from the host's device at the table. */
+export async function recordTurn(userId: string, gameId: string, body: unknown) {
+  const { turn } = (body ?? {}) as Record<string, unknown>
+  const game = await getGameFor(userId, gameId)
+  if (userId !== game.winnerId && userId !== game.hostId) throw new HttpError(403, 'Only the winner or the host can do that.')
+  if (game.status !== 'finished') throw new HttpError(409, 'The game is not finished.')
+  if (!Number.isInteger(turn) || (turn as number) < 1 || (turn as number) > MAX_TURN) {
+    throw new HttpError(400, `Enter a turn from 1 to ${MAX_TURN}.`)
+  }
+  await db.execute({ sql: 'UPDATE games SET final_turn = ? WHERE id = ?', args: [turn as number, gameId] })
+}
+
 export async function getStats(userId: string): Promise<Stats> {
   const [standings, decks, recent] = await db.batch([
     {
@@ -207,7 +220,7 @@ export async function getStats(userId: string): Promise<Stats> {
       args: [userId],
     },
     {
-      sql: `SELECT g.id, g.finished_at, g.winner_id, p.user_id, u.username,
+      sql: `SELECT g.id, g.finished_at, g.winner_id, g.final_turn, p.user_id, u.username,
                    d.commander_name, d.commander_image, d.commander_artist
             FROM (SELECT games.* FROM games JOIN game_players mine ON mine.game_id = games.id
                   WHERE mine.user_id = ? AND games.status = 'finished'
@@ -223,7 +236,10 @@ export async function getStats(userId: string): Promise<Stats> {
   for (const row of recent.rows) {
     const id = String(row.id)
     if (!games.has(id)) {
-      games.set(id, { id, finishedAt: Number(row.finished_at), winnerId: row.winner_id as string | null, players: [] })
+      games.set(id, {
+        id, finishedAt: Number(row.finished_at), winnerId: row.winner_id as string | null,
+        finalTurn: row.final_turn as number | null, players: [],
+      })
     }
     games.get(id)!.players.push({
       userId: String(row.user_id), username: String(row.username), commander: toCommander(row),

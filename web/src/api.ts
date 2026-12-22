@@ -35,7 +35,7 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
         ...(token && { Authorization: `Bearer ${token}` }),
       },
       body: body === undefined ? undefined : JSON.stringify(body),
-      keepalive: method === 'PUT', // finish saving life totals even if the app is closed
+      keepalive: method === 'PUT', // finish saving even if the app is closed
       signal: AbortSignal.timeout(20_000),
     })
     text = await res.text()
@@ -65,6 +65,7 @@ export const api = {
   leave: (id: string) => request<null>('POST', `/games/${id}/leave`),
   start: (id: string) => request<null>('POST', `/games/${id}/start`),
   saveTable: (id: string, table: TableState) => request<null>('PUT', `/games/${id}/table`, table),
+  saveTurn: (id: string, turn: number) => request<null>('PUT', `/games/${id}/turn`, { turn }),
   finish: (id: string, winnerId: string | null, table: TableState) =>
     request<null>('POST', `/games/${id}/finish`, { winnerId, table }),
 }

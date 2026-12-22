@@ -1,6 +1,8 @@
-import { isOut, type Game, type User } from '../../../shared/types.ts'
-import { useKeepAwake, useLiveGame } from '../hooks.ts'
-import { Art, Badges } from '../ui.tsx'
+import { useState, type FormEvent } from 'react'
+import { isOut, MAX_TURN, type Game, type User } from '../../../shared/types.ts'
+import { api } from '../api.ts'
+import { useAction, useKeepAwake, useLiveGame } from '../hooks.ts'
+import { Art, Badges, ErrorText } from '../ui.tsx'
 import { Lobby } from './Lobby.tsx'
 import { Table } from './Table.tsx'
 
@@ -8,6 +10,7 @@ interface Props { initial: Game; me: User; onHome: (over: boolean) => void; onSt
 
 export function GameScreen({ initial, me, onHome, onStats }: Props) {
   const game = useLiveGame(initial)
+  const [skipped, setSkipped] = useState(false)
   useKeepAwake()
   const isHost = game.hostId === me.id
 
@@ -26,6 +29,8 @@ export function GameScreen({ initial, me, onHome, onStats }: Props) {
   }
 
   const winner = game.players.find((p) => p.userId === game.winnerId)
+  // The host is asked too, as the winner may not have their own phone to hand.
+  const askTurn = !skipped && game.finalTurn === null && (isHost || winner?.userId === me.id)
   return (
     <main className="home">
       <section className="hero result">
@@ -37,10 +42,33 @@ export function GameScreen({ initial, me, onHome, onStats }: Props) {
         </div>
       </section>
       <div className="actions">
-        <button className="primary" onClick={() => onHome(true)}>Play another</button>
-        <button onClick={onStats}>See standings</button>
+        {askTurn ? <FinalTurn game={game} onSkip={() => setSkipped(true)} /> : <>
+          {game.finalTurn && <p>Ended on turn {game.finalTurn}.</p>}
+          <button className="primary" onClick={() => onHome(true)}>Play another</button>
+          <button onClick={onStats}>See standings</button>
+        </>}
       </div>
     </main>
+  )
+}
+
+function FinalTurn({ game, onSkip }: { game: Game; onSkip: () => void }) {
+  const [turn, setTurn] = useState('')
+  const { busy, error, run } = useAction()
+  const submit = (event: FormEvent) => {
+    event.preventDefault()
+    void run(() => api.saveTurn(game.id, Number(turn)))
+  }
+  return (
+    <form onSubmit={submit}>
+      <label>What turn did the game end on? (optional)
+        <input id="final-turn" type="number" inputMode="numeric" min={1} max={MAX_TURN} step={1} required
+          value={turn} onChange={(e) => setTurn(e.target.value)} />
+      </label>
+      <ErrorText>{error}</ErrorText>
+      <button className="primary" disabled={busy}>Save turn</button>
+      <button type="button" className="text" onClick={onSkip}>Skip</button>
+    </form>
   )
 }
 

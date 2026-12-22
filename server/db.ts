@@ -39,6 +39,7 @@ await db.executeMultiple(`
     status TEXT NOT NULL,
     starting_life INTEGER NOT NULL,
     winner_id TEXT REFERENCES users(id),
+    final_turn INTEGER,
     created_at INTEGER NOT NULL,
     started_at INTEGER,
     finished_at INTEGER
@@ -57,11 +58,11 @@ await db.executeMultiple(`
   CREATE INDEX IF NOT EXISTS game_players_user ON game_players(user_id);
 `)
 
-// Databases created before these columns existed.
-const { rows: columns } = await db.execute('PRAGMA table_info(game_players)')
-if (!columns.some((column) => column.name === 'poison')) {
-  await db.batch([
-    'ALTER TABLE game_players ADD COLUMN poison INTEGER NOT NULL DEFAULT 0',
-    `ALTER TABLE game_players ADD COLUMN commander_damage TEXT NOT NULL DEFAULT '{}'`,
-  ], 'write')
+/** Adds a column to databases created before it existed. */
+async function addColumn(table: string, column: string, type: string) {
+  const { rows } = await db.execute(`PRAGMA table_info(${table})`)
+  if (!rows.some((row) => row.name === column)) await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
 }
+await addColumn('game_players', 'poison', 'INTEGER NOT NULL DEFAULT 0')
+await addColumn('game_players', 'commander_damage', `TEXT NOT NULL DEFAULT '{}'`)
+await addColumn('games', 'final_turn', 'INTEGER')

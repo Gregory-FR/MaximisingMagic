@@ -88,6 +88,7 @@ export function buildServer() {
   api.post('/games/:id/start', action(games.startGame))
   api.put('/games/:id/table', action(games.saveTable))
   api.post('/games/:id/finish', action(games.finishGame))
+  api.put('/games/:id/turn', action(games.recordTurn))
   api.use(() => { throw new HttpError(404, 'Not found.') })
   app.use('/api', api)
 

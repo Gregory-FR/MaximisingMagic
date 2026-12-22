@@ -103,11 +103,18 @@ test('a full game: join, live life totals, winner, standings', async () => {
   assert.equal((await call(late.token, 'POST', '/games/join', { code: game.code, deckId: late.deckId })).status, 409)
   assert.equal((await call(guests[0].token, 'GET', '/games/current')).body.id, game.id)
 
+  const turn = async (who: { token: string }, value: unknown) =>
+    (await call(who.token, 'PUT', `/games/${game.id}/turn`, { turn: value })).status
+  assert.equal(await turn(host, 9), 409)
   const finish = { winnerId: guests[0].id, table: state }
   assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, { ...finish, winnerId: late.id })).status, 400)
   assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, finish)).status, 204)
   assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, finish)).status, 409)
-  await until((g) => g.status === 'finished' && g.winnerId === guests[0].id)
+  await until((g) => g.status === 'finished' && g.winnerId === guests[0].id && g.finalTurn === null)
+  assert.equal(await turn(guests[1], 9), 403)
+  assert.equal(await turn(guests[0], 0), 400)
+  assert.equal(await turn(guests[0], 9), 204)
+  await until((g) => g.finalTurn === 9)
   socket.close()
 
   const stats: Stats = (await call(host.token, 'GET', '/stats')).body
@@ -115,6 +122,7 @@ test('a full game: join, live life totals, winner, standings', async () => {
   assert.deepEqual([stats.standings[0].username, stats.standings[0].wins, stats.standings[0].games], ['full1', 1, 1])
   assert.deepEqual([stats.decks[0].games, stats.decks[0].wins], [1, 0])
   assert.equal(stats.recent[0].players.length, 4)
+  assert.equal(stats.recent[0].finalTurn, 9)
   const stranger: Stats = (await call(late.token, 'GET', '/stats')).body
   assert.deepEqual(stranger.standings.map((s) => [s.username, s.games]), [['late', 0]])
 })
