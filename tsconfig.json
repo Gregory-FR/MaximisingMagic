@@ -1,0 +1,11 @@
+{
+  "compilerOptions": {
+    "target": "ES2023", "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext", "moduleResolution": "bundler", "jsx": "react-jsx",
+    "types": ["node", "vite/client"],
+    "strict": true, "noEmit": true, "skipLibCheck": true,
+    "noUnusedLocals": true, "noUnusedParameters": true,
+    "allowImportingTsExtensions": true, "erasableSyntaxOnly": true, "verbatimModuleSyntax": true
+  },
+  "include": ["server", "shared", "web/src", "tests", "*.ts"]
+}
