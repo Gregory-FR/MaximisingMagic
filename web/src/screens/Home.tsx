@@ -1,23 +1,27 @@
 import { useEffect, useState } from 'react'
 import { STARTING_LIFE, type Deck, type Game, type User } from '../../../shared/types.ts'
 import { api } from '../api.ts'
+import type { HubGame } from '../hub.ts'
 import { useAction } from '../hooks.ts'
-import { Art, ErrorText } from '../ui.tsx'
+import { Art, ErrorText, Unsent } from '../ui.tsx'
 import { DeckForm } from './DeckForm.tsx'
 import { Scanner } from './Scanner.tsx'
 
 interface Props {
   me: User
   current: Game | null
+  hub: HubGame | null
   invite: string | null
   onEnter: (game: Game) => void
+  onHosted: (game: Game) => void
+  onReturnToHub: () => void
   onDismissInvite: () => void
   onStats: () => void
   onLogOut: () => void
 }
 
-export function Home({ me, current, invite, onEnter, onDismissInvite, onStats, onLogOut }: Props) {
-  const [decks, setDecks] = useState<Deck[] | null>(null)
+export function Home({ me, current, hub, invite, onEnter, onHosted, onReturnToHub, onDismissInvite, onStats, onLogOut }: Props) {
+  const [decks, setDecks] = useState<Deck[] | null>(() => JSON.parse(localStorage.getItem(`decks:${me.id}`) ?? 'null'))
   const [selected, setSelected] = useState(() => localStorage.getItem('deck'))
   const [life, setLife] = useState(() => Number(localStorage.getItem('life')) || 40)
   const [open, setOpen] = useState<'deck' | 'scan' | null>(null)
@@ -26,14 +30,15 @@ export function Home({ me, current, invite, onEnter, onDismissInvite, onStats, o
 
   const load = () => loading.run(async () => setDecks(await api.decks()))
   useEffect(() => { void load() }, [])
+  useEffect(() => { if (decks) localStorage.setItem(`decks:${me.id}`, JSON.stringify(decks)) }, [decks])
 
   const deck = decks?.find((d) => d.id === selected) ?? decks?.[0]
   const select = (id: string) => { localStorage.setItem('deck', id); setSelected(id) }
 
   const host = () => {
-    if (current?.hostId === me.id && current.status === 'active' &&
+    if ((hub || (current?.hostId === me.id && current.status === 'active')) &&
       !confirm('You are already hosting a game. Abandon it and host a new one?')) return
-    void run(async () => onEnter(await api.host(deck!.id, life)))
+    void run(async () => onHosted(await api.host(deck!.id, life)))
   }
   const join = (code: string) => { setOpen(null); void run(async () => onEnter(await api.join(code, deck!.id))) }
   const remove = () => {
@@ -80,6 +85,7 @@ export function Home({ me, current, invite, onEnter, onDismissInvite, onStats, o
       </div>
 
       <div className="actions">
+        <Unsent />
         <ErrorText>{error}</ErrorText>
         {invite ? <>
           <button className="primary" disabled={!deck || busy} onClick={() => join(invite)}>
@@ -87,6 +93,7 @@ export function Home({ me, current, invite, onEnter, onDismissInvite, onStats, o
           </button>
           <button className="text" onClick={onDismissInvite}>Not now</button>
         </> : <>
+          {hub && <button className="resume" onClick={onReturnToHub}>Return to the table</button>}
           {current && <button className="resume" onClick={() => onEnter(current)}>Return to your game</button>}
           <button className="primary" disabled={!deck || busy} onClick={host}>Host game</button>
           <button disabled={!deck || busy} onClick={() => setOpen('scan')}>Scan to join</button>

@@ -6,7 +6,9 @@ import { joinLink } from '../code.ts'
 import { useAction } from '../hooks.ts'
 import { Art, ErrorText } from '../ui.tsx'
 
-export function Lobby({ game, me, onHome }: { game: Game; me: User; onHome: (over: boolean) => void }) {
+export function Lobby({ game, me, onHome, onStarted }: {
+  game: Game; me: User; onHome: () => void; onStarted: (game: Game) => void
+}) {
   const [qr, setQr] = useState('')
   const { busy, error, run } = useAction()
   const isHost = game.hostId === me.id
@@ -16,7 +18,7 @@ export function Lobby({ game, me, onHome }: { game: Game; me: User; onHome: (ove
     if (isHost) void QRCode.toString(joinLink(game.code), { type: 'svg', margin: 2 }).then(setQr)
   }, [game.code, isHost])
 
-  const leave = () => run(async () => { await api.leave(game.id); onHome(true) })
+  const leave = () => run(async () => { await api.leave(game.id); onHome() })
 
   return (
     <main className="page lobby">
@@ -42,7 +44,7 @@ export function Lobby({ game, me, onHome }: { game: Game; me: User; onHome: (ove
         </ul>
         <ErrorText>{error}</ErrorText>
         {isHost && (
-          <button className="primary start" disabled={busy || game.players.length < MIN_PLAYERS} onClick={() => run(() => api.start(game.id))}>
+          <button className="primary start" disabled={busy || game.players.length < MIN_PLAYERS} onClick={() => run(async () => onStarted(await api.start(game.id)))}>
             {game.players.length < MIN_PLAYERS ? 'Waiting for players…' : `Start with ${game.players.length} players`}
           </button>
         )}

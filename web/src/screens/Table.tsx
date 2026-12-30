@@ -1,10 +1,8 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
-  isOut, LETHAL_COMMANDER_DAMAGE, LETHAL_POISON, type Game, type Player, type TableState,
+  isOut, LETHAL_COMMANDER_DAMAGE, LETHAL_POISON, type Game, type Player, type Seat as SeatState,
 } from '../../../shared/types.ts'
-import { api } from '../api.ts'
-import { useAction, useTable } from '../hooks.ts'
-import { Art, Badges, ErrorText, PoisonDrop, Sheet } from '../ui.tsx'
+import { Art, Badges, PoisonDrop, Sheet } from '../ui.tsx'
 
 // Which way each seat faces, row by row, so everyone reads their own total
 // upright from where they sit around a device lying flat.
@@ -21,8 +19,12 @@ const useLandscape = () => useSyncExternalStore(
   () => landscape.matches,
 )
 
-export function Table({ game, onHome }: { game: Game; onHome: (over: boolean) => void }) {
-  const { table, change, offline } = useTable(game)
+type Seated = Player & SeatState
+
+export function Table({ game, table, onChange: change, onFinish, onAbandon, onHome }: {
+  game: Game; table: SeatState[]; onChange: (update: (table: SeatState[]) => SeatState[]) => void
+  onFinish: (winnerId: string | null) => void; onAbandon: () => void; onHome: () => void
+}) {
   const [menu, setMenu] = useState(false)
   /** Whose damage window is open, and which way they are facing. */
   const [counting, setCounting] = useState<{ userId: string; turn: number } | null>(null)
@@ -35,7 +37,7 @@ export function Table({ game, onHome }: { game: Game; onHome: (over: boolean) =>
   const standing = seated.filter((p) => !isOut(p))
   const survivor = standing.length === 1 ? standing[0] : undefined
 
-  const update = (userId: string, edit: (s: TableState[number]) => TableState[number]) =>
+  const update = (userId: string, edit: (s: SeatState) => SeatState) =>
     change((t) => t.map((s) => s.userId === userId ? edit(s) : s))
   const addLife = (userId: string, amount: number) => update(userId, (s) => ({ ...s, life: s.life + amount }))
   const addPoison = (userId: string, amount: number) =>
@@ -75,7 +77,6 @@ export function Table({ game, onHome }: { game: Game; onHome: (over: boolean) =>
       <button className={`hub ${survivor ? 'over' : ''}`} onClick={() => swapping === null ? setMenu(true) : setSwapping(null)}>
         {swapping !== null ? (swapping ? 'Tap the other seat' : 'Tap two seats to swap') : survivor ? 'End game' : 'Menu'}
       </button>
-      {offline && <p className="offline" role="status">Offline. Life totals will sync when you reconnect.</p>}
       {counting && counted && (
         <Counters player={counted} opponents={seated.filter((p) => p !== counted)}
           turn={counting.turn} onClose={() => setCounting(null)}
@@ -83,12 +84,13 @@ export function Table({ game, onHome }: { game: Game; onHome: (over: boolean) =>
       )}
       {menu && (
         <Sheet title="Game" onClose={() => setMenu(false)}>
-          <EndGame game={game} suggested={survivor?.userId} onFinish={(winnerId) => api.finish(game.id, winnerId, table)} />
+          <EndGame game={game} suggested={survivor?.userId} onFinish={onFinish} />
           <hr />
           <button onClick={() => { setMenu(false); setSwapping('') }}>Swap seats</button>
-          {/* Leaving offline would drop totals that have not been sent yet. */}
-          <button disabled={offline} onClick={() => onHome(false)}>Leave table for now</button>
-          <Abandon onAbandon={async () => { await api.leave(game.id); onHome(true) }} />
+          <button onClick={onHome}>Leave table for now</button>
+          <button className="text" onClick={() => { if (confirm('Abandon this game? Nothing will be recorded.')) onAbandon() }}>
+            Abandon without recording
+          </button>
         </Sheet>
       )}
     </main>
@@ -96,10 +98,9 @@ export function Table({ game, onHome }: { game: Game; onHome: (over: boolean) =>
 }
 
 function EndGame({ game, suggested, onFinish }: {
-  game: Game; suggested?: string; onFinish: (winnerId: string | null) => Promise<unknown>
+  game: Game; suggested?: string; onFinish: (winnerId: string | null) => void
 }) {
   const [choice, setChoice] = useState(suggested)
-  const { busy, error, run } = useAction()
   const winner = game.players.find((p) => p.userId === choice)
   return (
     <>
@@ -116,29 +117,15 @@ function EndGame({ game, suggested, onFinish }: {
           <span><strong>Nobody, it’s a draw</strong></span>
         </label>
       </fieldset>
-      <ErrorText>{error}</ErrorText>
-      <button className="primary" disabled={!choice || busy} onClick={() => run(() => onFinish(winner?.userId ?? null))}>
+      <button className="primary" disabled={!choice} onClick={() => onFinish(winner?.userId ?? null)}>
         {winner ? `Record win for ${winner.username}` : choice ? 'Record a draw' : 'Choose a result'}
       </button>
     </>
   )
 }
 
-function Abandon({ onAbandon }: { onAbandon: () => Promise<void> }) {
-  const { busy, error, run } = useAction()
-  return (
-    <>
-      <ErrorText>{error}</ErrorText>
-      <button className="text" disabled={busy}
-        onClick={() => { if (confirm('Abandon this game? Nothing will be recorded.')) void run(onAbandon) }}>
-        Abandon without recording
-      </button>
-    </>
-  )
-}
-
 function Seat({ player, players, turn, picked, onLife, onCounters, onPick }: {
-  player: Player; players: Player[]; turn: number; picked: boolean
+  player: Seated; players: Player[]; turn: number; picked: boolean
   onLife: (amount: number) => void; onCounters: () => void; onPick?: () => void
 }) {
   // The running change, such as "−7", shown until two seconds after the last tap.
@@ -171,7 +158,7 @@ function Seat({ player, players, turn, picked, onLife, onCounters, onPick }: {
 
 /** Commander damage and poison for one player, turned to face them. */
 function Counters({ player, opponents, turn, onDamage, onPoison, onClose }: {
-  player: Player; opponents: Player[]; turn: number
+  player: Seated; opponents: Player[]; turn: number
   onDamage: (from: string, amount: number) => void; onPoison: (amount: number) => void; onClose: () => void
 }) {
   const ref = useRef<HTMLDialogElement>(null)

@@ -1,5 +1,6 @@
-import { useEffect, useRef, type ReactNode } from 'react'
-import type { Commander, Player } from '../../shared/types.ts'
+import { useEffect, useRef, useSyncExternalStore, type ReactNode } from 'react'
+import type { Commander, Player, Seat } from '../../shared/types.ts'
+import { dismiss, outbox, subscribe } from './outbox.ts'
 
 /** A commander's art, or their initial when there is none. */
 export function Art({ commander, className = '' }: { commander: Commander; className?: string }) {
@@ -18,7 +19,7 @@ export const PoisonDrop = () => (
 )
 
 /** The commander damage and poison a player has taken so far; nothing while it is all zero. */
-export function Badges({ player, players }: { player: Player; players: Player[] }) {
+export function Badges({ player, players }: { player: Player & Seat; players: Player[] }) {
   return (
     <>
       {players.filter((p) => player.commanderDamage[p.userId]).map((p) => (
@@ -29,6 +30,31 @@ export function Badges({ player, players }: { player: Player; players: Player[] 
       {player.poison > 0 && (
         <span className="badge" role="img" aria-label={`${player.poison} poison`}><PoisonDrop />{player.poison}</span>
       )}
+    </>
+  )
+}
+
+export const useOutbox = () => useSyncExternalStore(subscribe, outbox)
+
+/** Results that have not reached the server yet. */
+export function Unsent() {
+  const items = useOutbox().filter((o) => o.result)
+  const waiting = items.filter((o) => !o.error).length
+  return (
+    <>
+      {waiting > 0 && (
+        <p className="unsent" role="status">
+          {waiting === 1
+            ? 'A result hasn’t been sent yet. It will send when you’re online with the app open.'
+            : `${waiting} results haven’t been sent yet. They will send when you’re online with the app open.`}
+        </p>
+      )}
+      {items.filter((o) => o.error).map((o) => (
+        <p key={o.gameId} className="unsent" role="alert">
+          A result couldn’t be recorded. {o.error}
+          <button className="text" onClick={() => dismiss(o.gameId)}>Dismiss</button>
+        </p>
+      ))}
     </>
   )
 }

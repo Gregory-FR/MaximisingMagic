@@ -100,8 +100,6 @@ form { display: grid; gap: 14px; }
 .row { display: flex; align-items: center; gap: 14px; width: 100%; padding: 8px 0; text-align: left; background: none; font-weight: 400; }
 .row > span:not(.art) { flex: 1; display: grid; overflow-wrap: anywhere; }
 .row output { font: 700 38px/1 var(--display); }
-.row time { color: var(--soft); font-size: 15px; }
-.row.out { opacity: .5; }
 .players .row + .row, .results li + li { border-top: 1px solid var(--line); }
 
 .sheet { width: min(100%, 520px); max-width: none; max-height: 92dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 18px 18px 0 0; background: var(--ground); color: inherit; overflow-y: auto; }
@@ -169,8 +167,6 @@ form { display: grid; gap: 14px; }
   position: absolute; right: -5px; bottom: -3px; width: 20px; height: 20px; border-radius: 50%;
   background: var(--accent); color: var(--on-accent); font: 700 19px/19px var(--display); text-align: center; text-shadow: none;
 }
-.badges { display: flex; flex-wrap: wrap; gap: 6px; }
-.badges:not(:empty) { padding-top: 6px; }
 .badge {
   display: inline-flex; align-items: center; gap: 5px; flex: none; padding: 3px 9px 3px 4px; border-radius: 15px;
   background: #04100edd; font: 700 20px/1 var(--display); text-shadow: none;
@@ -215,7 +211,11 @@ form { display: grid; gap: 14px; }
   background: var(--ink); color: var(--ground); box-shadow: 0 0 0 4px #04100e; font-size: 16px; min-height: 46px; padding: 8px 16px;
 }
 .hub.over { background: var(--accent); color: var(--on-accent); }
-.offline {
-  position: absolute; left: 12px; right: 12px; bottom: calc(8px + env(safe-area-inset-bottom)); padding: 8px 12px;
-  border-radius: 8px; background: #04100ee6; text-align: center; font-size: 15px; pointer-events: none;
-}
+.unsent { padding: 10px 14px; border-radius: 10px; background: var(--raised); font-size: 15px; }
+.history > li { padding: 14px 0; border-top: 1px solid var(--line); }
+.history header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 4px; }
+.history header strong { font: 700 24px/1.1 var(--display); overflow-wrap: anywhere; }
+.history header small { flex: none; }
+.history ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 0 12px; }
+.history .row { gap: 10px; padding: 5px 0; }
+.history .row .art { width: 38px; height: 38px; font-size: 20px; }

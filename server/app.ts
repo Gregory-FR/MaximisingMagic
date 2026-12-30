@@ -66,6 +66,9 @@ export function buildServer() {
 
   api.get('/stats', async (_req, res) => { res.json(await games.getStats(me(res).id)) })
 
+  api.get('/history', async (req, res) => {
+    res.json(await games.getHistory(me(res).id, Number(req.query.before) || Number.MAX_SAFE_INTEGER))
+  })
   api.get('/games/current', async (_req, res) => { res.json(await games.currentGame(me(res).id)) })
   api.post('/games', async (req, res) => {
     const { game, replaced } = await games.hostGame(me(res).id, req.body)
@@ -85,9 +88,12 @@ export function buildServer() {
     res.sendStatus(204)
   }
   api.post('/games/:id/leave', action(games.leaveGame))
-  api.post('/games/:id/start', action(games.startGame))
-  api.put('/games/:id/table', action(games.saveTable))
-  api.post('/games/:id/finish', action(games.finishGame))
+  api.post('/games/:id/start', async (req, res) => {
+    const game = await games.startGame(me(res).id, req.params.id)
+    res.json(game)
+    await broadcast(game.id)
+  })
+  api.put('/games/:id/result', action(games.recordResult))
   api.put('/games/:id/turn', action(games.recordTurn))
   api.use(() => { throw new HttpError(404, 'Not found.') })
   app.use('/api', api)

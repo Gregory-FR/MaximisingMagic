@@ -1,8 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Capacitor } from '@capacitor/core'
 import { KeepAwake } from '@capacitor-community/keep-awake'
-import type { Game, TableState } from '../../shared/types.ts'
-import { api, ApiError, loadSession, SERVER_URL } from './api.ts'
+import type { Game } from '../../shared/types.ts'
+import { loadSession, SERVER_URL } from './api.ts'
 
 /** Follows a game over a WebSocket, reconnecting for as long as it is on screen. */
 export function useLiveGame(initial: Game) {
@@ -33,47 +33,6 @@ export function useLiveGame(initial: Game) {
     }
   }, [initial.id])
   return game
-}
-
-/**
- * The hub's copy of the table. Taps apply instantly here; the latest totals
- * are then sent to the server, retrying until they arrive.
- */
-export function useTable(game: Game) {
-  const [table, setTable] = useState<TableState>(() =>
-    game.players.map(({ userId, life, poison, commanderDamage }, seat) => ({ userId, life, poison, commanderDamage, seat })))
-  const [offline, setOffline] = useState(false)
-  const latest = useRef(table)
-  const dirty = useRef(false)
-  const sending = useRef(false)
-
-  const flush = useCallback(async () => {
-    if (sending.current) return
-    sending.current = true
-    while (dirty.current) {
-      dirty.current = false // taps made during this request go together in the next one
-      try {
-        await api.saveTable(game.id, latest.current)
-        setOffline(false)
-      } catch (error) {
-        const status = error instanceof ApiError ? error.status : 0
-        if (status >= 400 && status < 500) break // the game is over; retrying cannot help
-        dirty.current = true
-        setOffline(true)
-        await new Promise((done) => setTimeout(done, 1500))
-      }
-    }
-    sending.current = false
-  }, [game.id])
-
-  const change = useCallback((update: (table: TableState) => TableState) => {
-    latest.current = update(latest.current)
-    setTable(latest.current)
-    dirty.current = true
-    void flush()
-  }, [flush])
-
-  return { table, change, offline }
 }
 
 /** Stops the screen from sleeping while a game is showing. */

@@ -1,94 +1,68 @@
-import { useState, type FormEvent } from 'react'
-import { isOut, MAX_TURN, type Game, type User } from '../../../shared/types.ts'
+import type { Game, User } from '../../../shared/types.ts'
 import { api } from '../api.ts'
 import { useAction, useKeepAwake, useLiveGame } from '../hooks.ts'
-import { Art, Badges, ErrorText } from '../ui.tsx'
+import { Art, ErrorText } from '../ui.tsx'
 import { Lobby } from './Lobby.tsx'
-import { Table } from './Table.tsx'
+import { Result } from './Result.tsx'
 
-interface Props { initial: Game; me: User; onHome: (over: boolean) => void; onStats: () => void }
+interface Props {
+  initial: Game; me: User; onHome: () => void; onStats: () => void
+  /** This device becomes the hub for a started game. */
+  onHub: (game: Game) => void
+}
 
-export function GameScreen({ initial, me, onHome, onStats }: Props) {
+export function GameScreen({ initial, me, onHome, onStats, onHub }: Props) {
   const game = useLiveGame(initial)
-  const [skipped, setSkipped] = useState(false)
   useKeepAwake()
   const isHost = game.hostId === me.id
 
-  if (game.status === 'lobby') return <Lobby game={game} me={me} onHome={onHome} />
+  if (game.status === 'lobby') return <Lobby game={game} me={me} onHome={onHome} onStarted={onHub} />
   if (game.status === 'active') {
-    return isHost ? <Table game={game} onHome={onHome} /> : <Follow game={game} me={me} onHome={onHome} />
+    return isHost ? <TakeOver game={game} onHub={onHub} onHome={onHome} /> : <Playing game={game} me={me} onHome={onHome} />
   }
-  if (game.status === 'cancelled') {
-    return (
-      <main className="page centred">
-        <h1>Game called off</h1>
-        <p>{isHost ? 'Nothing was recorded.' : 'The host ended it without recording a result.'}</p>
-        <button className="primary" onClick={() => onHome(true)}>Back to your decks</button>
-      </main>
-    )
+  if (game.status === 'finished') {
+    return <Result game={game} me={me} onHome={onHome} onStats={onStats} onTurn={(turn) => api.saveTurn(game.id, turn)} />
   }
-
-  const winner = game.players.find((p) => p.userId === game.winnerId)
-  // The host is asked too, as the winner may not have their own phone to hand.
-  const askTurn = !skipped && game.finalTurn === null && (isHost || winner?.userId === me.id)
   return (
-    <main className="home">
-      <section className="hero result">
-        {winner && <Art commander={winner.commander} className="cover" />}
-        <div className="hero-text">
-          <h1>{!winner ? 'It’s a draw' : winner.userId === me.id ? 'You win!' : `${winner.username} wins`}</h1>
-          {winner && <p>{winner.commander.name}</p>}
-          {winner?.commander.artist && <p className="credit">Art by {winner.commander.artist}</p>}
-        </div>
-      </section>
-      <div className="actions">
-        {askTurn ? <FinalTurn game={game} onSkip={() => setSkipped(true)} /> : <>
-          {game.finalTurn && <p>Ended on turn {game.finalTurn}.</p>}
-          <button className="primary" onClick={() => onHome(true)}>Play another</button>
-          <button onClick={onStats}>See standings</button>
-        </>}
-      </div>
+    <main className="page centred">
+      <h1>Game called off</h1>
+      <p>{isHost ? 'Nothing was recorded.' : 'The host ended it without recording a result.'}</p>
+      <button className="primary" onClick={onHome}>Back to your decks</button>
     </main>
   )
 }
 
-function FinalTurn({ game, onSkip }: { game: Game; onSkip: () => void }) {
-  const [turn, setTurn] = useState('')
-  const { busy, error, run } = useAction()
-  const submit = (event: FormEvent) => {
-    event.preventDefault()
-    void run(() => api.saveTurn(game.id, Number(turn)))
-  }
-  return (
-    <form onSubmit={submit}>
-      <label>What turn did the game end on? (optional)
-        <input id="final-turn" type="number" inputMode="numeric" min={1} max={MAX_TURN} step={1} required
-          value={turn} onChange={(e) => setTurn(e.target.value)} />
-      </label>
-      <ErrorText>{error}</ErrorText>
-      <button className="primary" disabled={busy}>Save turn</button>
-      <button type="button" className="text" onClick={onSkip}>Skip</button>
-    </form>
-  )
-}
-
-/** What everyone except the hub sees during play. */
-function Follow({ game, me, onHome }: Pick<Props, 'me' | 'onHome'> & { game: Game }) {
+function Playing({ game, me, onHome }: { game: Game; me: User; onHome: () => void }) {
   const host = game.players.find((p) => p.userId === game.hostId)!
   return (
     <main className="page">
-      <header className="bar"><h1>Game on</h1><button className="text" onClick={() => onHome(false)}>Home</button></header>
-      <p>Life is tracked on {host.username}’s device.</p>
+      <header className="bar"><h1>Game on</h1><button className="text" onClick={onHome}>Home</button></header>
+      <p>Track life on {host.username}’s device. You can close this; the result will be in your history.</p>
       <ul className="players">
         {game.players.map((p) => (
-          <li key={p.userId} className={`row ${isOut(p) ? 'out' : ''}`}>
+          <li key={p.userId} className="row">
             <Art commander={p.commander} />
-            <span><strong>{p.username}{p.userId === me.id && ' (you)'}</strong><small>{p.commander.name}</small>
-              <span className="badges"><Badges player={p} players={game.players} /></span></span>
-            <output>{p.life}</output>
+            <span><strong>{p.username}{p.userId === me.id && ' (you)'}</strong><small>{p.deckName}</small></span>
           </li>
         ))}
       </ul>
+    </main>
+  )
+}
+
+function TakeOver({ game, onHub, onHome }: { game: Game; onHub: (game: Game) => void; onHome: () => void }) {
+  const { busy, error, run } = useAction()
+  return (
+    <main className="page centred">
+      <h1>This game is on another device</h1>
+      <p>Its life totals are kept on the device that started it. If you can’t use that one, continue here with everyone back at {game.startingLife}.</p>
+      <ErrorText>{error}</ErrorText>
+      <button className="primary" onClick={onHome}>Back to your decks</button>
+      <button onClick={() => onHub(game)}>Continue here from {game.startingLife}</button>
+      <button className="text" disabled={busy}
+        onClick={() => { if (confirm('Abandon this game? Nothing will be recorded.')) void run(async () => { await api.leave(game.id); onHome() }) }}>
+        Abandon without recording
+      </button>
     </main>
   )
 }
