@@ -8,6 +8,7 @@ import { HISTORY_PAGE, isOut, type Deck, type Game, type GameResult, type PastGa
 
 process.env.DATABASE_URL = `file:${mkdtempSync(`${tmpdir()}/magic-`)}/test.db`
 const { buildServer } = await import('../server/app.ts')
+const { LIMITS } = await import('../server/limits.ts')
 const server = buildServer()
 let base = ''
 
@@ -60,6 +61,41 @@ test('accounts: duplicate names, wrong passwords and missing tokens are refused'
   assert.equal((await call('', 'GET', '/decks')).status, 401)
   await call(login.body.token, 'POST', '/logout')
   assert.equal((await call(login.body.token, 'GET', '/decks')).status, 401)
+})
+
+async function logIn(username: string, password: string, address: string) {
+  const res = await fetch(`http://${base}/api/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': address },
+    body: JSON.stringify({ username, password }),
+  })
+  return res.status
+}
+
+test('sign-in: a whole venue can sign up and log in from one address', async () => {
+  const names = Array.from({ length: 60 }, (_, i) => `venue${i}`)
+  await Promise.all(names.map(player))
+  const statuses = await Promise.all(names.map((name) => logIn(name, 'correct horse', '10.0.0.1')))
+  assert.deepEqual([...new Set(statuses)], [200])
+})
+
+test('sign-in: guessing one account is stopped without affecting anyone else', async () => {
+  await player('Target')
+  await player('Neighbour')
+  const guesses = await Promise.all(Array.from({ length: 30 }, (_, i) =>
+    logIn(i % 2 ? 'target' : 'TARGET', `guess number ${i}`, '10.0.0.2')))
+  assert.equal(guesses.filter((s) => s === 401).length, LIMITS.guessesFromOnePlace)
+  assert.equal(guesses.filter((s) => s === 429).length, 30 - LIMITS.guessesFromOnePlace)
+  assert.equal(await logIn('Target', 'correct horse', '10.0.0.2'), 429)
+  assert.equal(await logIn('Neighbour', 'correct horse', '10.0.0.2'), 200)
+  assert.equal(await logIn('Target', 'correct horse', '10.0.0.3'), 200)
+})
+
+test('sign-in: guessing one account from many addresses is stopped too', async () => {
+  await player('Popular')
+  const guesses = await Promise.all(Array.from({ length: LIMITS.guessesPerAccount + 20 }, (_, i) =>
+    logIn('Popular', 'wrong password', `10.1.0.${i}`)))
+  assert.equal(guesses.filter((s) => s === 429).length, 20)
 })
 
 test('decks: only Scryfall images, and only your own decks', async () => {

@@ -3,6 +3,7 @@ import { promisify } from 'node:util'
 import type { User } from '../shared/types.ts'
 import { db } from './db.ts'
 import { HttpError } from './errors.ts'
+import { claimLogIn, claimSignUp } from './limits.ts'
 
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>
 const SESSION_MS = 180 * 24 * 60 * 60 * 1000
@@ -38,12 +39,13 @@ function credentials(body: unknown) {
   return { username: username.trim(), password }
 }
 
-export async function signUp(body: unknown) {
+export async function signUp(body: unknown, address: string) {
   const { username, password } = credentials(body)
   if (!/^[\p{L}\p{N}_-]{2,20}$/u.test(username)) {
     throw new HttpError(400, 'Usernames are 2–20 letters, numbers, dashes or underscores.')
   }
   if (password.length < 8) throw new HttpError(400, 'Use at least 8 characters for your password.')
+  claimSignUp(address)
   const user = { id: randomUUID(), username }
   const { rowsAffected } = await db.execute({
     sql: 'INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
@@ -53,14 +55,16 @@ export async function signUp(body: unknown) {
   return openSession(user)
 }
 
-export async function logIn(body: unknown) {
+export async function logIn(body: unknown, address: string) {
   const { username, password } = credentials(body)
+  const undo = claimLogIn(address, username)
   const { rows: [row] } = await db.execute({
     sql: 'SELECT id, username, password_hash FROM users WHERE username = ?', args: [username],
   })
   if (!row || !(await checkPassword(password, String(row.password_hash)))) {
     throw new HttpError(401, 'Wrong username or password.')
   }
+  undo()
   return openSession({ id: String(row.id), username: String(row.username) })
 }
 

@@ -40,6 +40,13 @@ Life, poison and commander damage are not kept after the game.
 Finished games are new rows that do not touch each other, so tables do not compete.
 Never add a shared counter such as `users.wins`: calculate wins from results.
 
+## Sign-in limits
+
+Per 10 minutes: 10 wrong guesses at an account from one address, 100 from anywhere,
+and 2,000 sign-ins or sign-ups per address. Keep the address limit high, as a venue's
+Wi-Fi is usually one address. The server must sit behind exactly one proxy, or the
+address it sees can be faked.
+
 ## Database
 
 - **Testing:** the current SQLite file. One server process only.
@@ -60,11 +67,10 @@ Afterwards every player had exactly one correct game.
 
 ## Known problems to fix
 
-- **Sign-in is limited to 30 attempts per address per 10 minutes.** A venue's Wi-Fi
-  is usually one address, so a tournament would be locked out.
 - **A second process using the SQLite file can crash the server** with
   `database is locked`.
-- **Lobby updates are held in one server's memory**, which prevents a second server.
+- **Lobby updates and sign-in limits are held in one server's memory**, which
+  prevents a second server.
 - Hosting, joining and starting a game need a connection.
 - If the hub's storage is lost mid-game, its life totals are lost too.
 

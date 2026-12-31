@@ -11,18 +11,6 @@ import { attachLive, broadcast } from './live.ts'
 
 const DIST = fileURLToPath(new URL('../dist', import.meta.url))
 
-/** Slows down password guessing: 30 sign-in attempts per address per 10 minutes. */
-function authLimit() {
-  let counts = new Map<string, number>()
-  setInterval(() => { counts = new Map() }, 10 * 60_000).unref()
-  return (req: Request, _res: Response, next: NextFunction) => {
-    const count = (counts.get(req.ip ?? '') ?? 0) + 1
-    counts.set(req.ip ?? '', count)
-    if (count > 30) throw new HttpError(429, 'Too many attempts. Wait a few minutes.')
-    next()
-  }
-}
-
 const bearer = (req: Request) => req.headers.authorization?.replace(/^Bearer /, '') ?? ''
 const me = (res: Response) => res.locals.user as User
 
@@ -47,9 +35,8 @@ export function buildServer() {
   })
 
   app.get('/api/health', (_req, res) => { res.json({ ok: true }) })
-  const limit = authLimit()
-  app.post('/api/signup', limit, async (req, res) => { res.json(await signUp(req.body)) })
-  app.post('/api/login', limit, async (req, res) => { res.json(await logIn(req.body)) })
+  app.post('/api/signup', async (req, res) => { res.json(await signUp(req.body, req.ip ?? '')) })
+  app.post('/api/login', async (req, res) => { res.json(await logIn(req.body, req.ip ?? '')) })
 
   const api = express.Router()
   api.use(async (req, res, next) => {
