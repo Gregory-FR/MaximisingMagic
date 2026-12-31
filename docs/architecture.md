@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **proposed**, not built. "Today" describes the code on `main`.
+Status: **built**, apart from the Postgres move and the items under "Known problems".
 
 ## Goal
 
@@ -15,9 +15,9 @@ players) finishing at about the same time on bad venue Wi-Fi.
    never wait for the network, and a reload or lost signal does not lose the game.
 2. **The hub sends one result when the game ends.** Only the hub reports, so 200
    tables means 200 requests, not 800, and players cannot send conflicting results.
-3. **Results wait on the hub until the server confirms them.** The hub creates the
-   game's ID at the start and reuses it on every retry. The server ignores an ID it
-   already has, so retrying never records a game twice.
+3. **Results wait on the hub until the server confirms them.** Every
+   retry carries the same game ID, and the server never records an ID twice or
+   changes its winner. Only a final turn can be added later.
 4. **The server stores each game once**: one `games` row and one `game_players` row
    per player, written in one transaction. There are no per-player copies.
 5. **History is a query**: games where I am a player, newest first. A phone asks when
@@ -27,9 +27,9 @@ players) finishing at about the same time on bad venue Wi-Fi.
 
 | Field | Notes |
 | --- | --- |
-| `id` | Created by the hub |
+| `id` | Created by the server when the game is hosted |
 | `finishedAt` | Hub clock, sanity-checked by the server |
-| `players[]` | User ID, deck ID, and deck and commander names as played |
+| `players[]` | Already on the server from joining, so the hub does not resend them |
 | `winnerId` | Null for a draw |
 | `finalTurn` | Optional, may arrive later |
 
@@ -45,17 +45,18 @@ Never add a shared counter such as `users.wins`: calculate wins from results.
 - **Testing:** the current SQLite file. One server process only.
 - **Launch:** hosted Postgres. It allows many writers and more than one server.
 
-## Measured today
+## Measured
 
-Local test, 4 cores, SQLite file, 200 tables, 800 live connections. No network
-delay, so compare the figures with each other rather than with production.
+Local test, 4 cores, SQLite file, 200 tables of 4. No network delay, so these show
+that nothing fails or blocks, not what players will see in production.
 
 | Scenario | Failures | Median | Slowest |
 | --- | --- | --- | --- |
-| Each table changes life once a second | 0 of 1,600 | 4 ms | 47 ms |
-| All 200 tables finish at once | 0 of 200 | 292 ms | 575 ms |
-| All 800 players open standings at once | 0 of 800 | 486 ms | 1,195 ms |
-| Proposed: 200 results written at once (database only) | 0 of 200 | 141 ms | 225 ms |
+| 200 hubs send results at once | 0 of 200 | 313 ms | 546 ms |
+| The same 200 sent again | 0 of 200 | 114 ms | 216 ms |
+| 800 players open history at once | 0 of 800 | 374 ms | 1,122 ms |
+
+Afterwards every player had exactly one correct game.
 
 ## Known problems to fix
 
@@ -63,8 +64,9 @@ delay, so compare the figures with each other rather than with production.
   is usually one address, so a tournament would be locked out.
 - **A second process using the SQLite file can crash the server** with
   `database is locked`.
-- **Live updates are held in one server's memory**, which prevents a second server.
-- Starting and finishing a game need a connection.
+- **Lobby updates are held in one server's memory**, which prevents a second server.
+- Hosting, joining and starting a game need a connection.
+- If the hub's storage is lost mid-game, its life totals are lost too.
 
 ## Constraints
 
@@ -75,7 +77,6 @@ delay, so compare the figures with each other rather than with production.
 
 ## Open questions
 
-- Do other phones need live life totals during a game?
 - How do players join: scan the hub, or does the hub scan each player's deck code?
 - Can a player dispute or remove a result the hub reported?
 - What would be paid for, given the constraints above?
