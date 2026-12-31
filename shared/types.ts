@@ -16,11 +16,6 @@ export interface Player {
   username: string
   deckName: string
   commander: Commander
-  seat: number
-  life: number
-  poison: number
-  /** Damage taken from each opponent's commander, by their user id. */
-  commanderDamage: Record<string, number>
 }
 
 export interface Game {
@@ -33,12 +28,25 @@ export interface Game {
   winnerId: string | null
   /** The turn the game ended on, if anyone chose to record it. */
   finalTurn: number | null
-  /** Ordered by seat. */
   players: Player[]
 }
 
-/** What the hub sends: it is the only device that changes them. */
-export type TableState = Pick<Player, 'userId' | 'seat' | 'life' | 'poison' | 'commanderDamage'>[]
+/** One player's state during play. It stays on the hub and is never sent. */
+export interface Seat {
+  userId: string
+  seat: number
+  life: number
+  poison: number
+  /** Damage taken from each opponent's commander, by their user id. */
+  commanderDamage: Record<string, number>
+}
+
+export interface GameResult {
+  /** Null means a draw. */
+  winnerId: string | null
+  finalTurn: number | null
+  finishedAt: number
+}
 
 export interface Standing { userId: string; username: string; games: number; wins: number }
 export interface DeckRecord { deckId: string; name: string; commander: Commander; games: number; wins: number }
@@ -47,15 +55,15 @@ export interface PastGame {
   finishedAt: number
   winnerId: string | null
   finalTurn: number | null
-  players: { userId: string; username: string; commander: Commander }[]
+  players: Player[]
 }
 export interface Stats {
   /** You and everyone you have finished a game with, most wins first. */
   standings: Standing[]
   decks: DeckRecord[]
-  recent: PastGame[]
 }
 
+export const HISTORY_PAGE = 20
 export const MIN_PLAYERS = 2
 export const MAX_PLAYERS = 4
 export const LETHAL_COMMANDER_DAMAGE = 21
@@ -65,6 +73,6 @@ export const STARTING_LIFE = [20, 25, 30, 40] as const
 export const CODE_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789'
 export const CODE_LENGTH = 6
 
-export const isOut = (p: Pick<Player, 'life' | 'poison' | 'commanderDamage'>) =>
+export const isOut = (p: Pick<Seat, 'life' | 'poison' | 'commanderDamage'>) =>
   p.life <= 0 || p.poison >= LETHAL_POISON ||
   Object.values(p.commanderDamage).some((damage) => damage >= LETHAL_COMMANDER_DAMAGE)

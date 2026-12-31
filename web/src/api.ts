@@ -1,4 +1,4 @@
-import type { Deck, Game, Stats, TableState, User } from '../../shared/types.ts'
+import type { Deck, Game, GameResult, PastGame, Stats, User } from '../../shared/types.ts'
 
 /** Where the website lives. The Android app has it built in; the site is just itself. */
 export const SERVER_URL: string = (import.meta.env.VITE_SERVER_URL || location.origin).replace(/\/+$/, '')
@@ -58,14 +58,13 @@ export const api = {
   decks: () => request<Deck[]>('GET', '/decks'),
   addDeck: (deck: Omit<Deck, 'id'>) => request<Deck>('POST', '/decks', deck),
   removeDeck: (id: string) => request<null>('DELETE', `/decks/${id}`),
+  history: (before?: number) => request<PastGame[]>('GET', `/history${before ? `?before=${before}` : ''}`),
   stats: () => request<Stats>('GET', '/stats'),
   currentGame: () => request<Game | null>('GET', '/games/current'),
   host: (deckId: string, startingLife: number) => request<Game>('POST', '/games', { deckId, startingLife }),
   join: (code: string, deckId: string) => request<Game>('POST', '/games/join', { code, deckId }),
   leave: (id: string) => request<null>('POST', `/games/${id}/leave`),
-  start: (id: string) => request<null>('POST', `/games/${id}/start`),
-  saveTable: (id: string, table: TableState) => request<null>('PUT', `/games/${id}/table`, table),
+  start: (id: string) => request<Game>('POST', `/games/${id}/start`),
+  sendResult: (id: string, result: GameResult) => request<null>('PUT', `/games/${id}/result`, result),
   saveTurn: (id: string, turn: number) => request<null>('PUT', `/games/${id}/turn`, { turn }),
-  finish: (id: string, winnerId: string | null, table: TableState) =>
-    request<null>('POST', `/games/${id}/finish`, { winnerId, table }),
 }

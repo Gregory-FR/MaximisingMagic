@@ -2,7 +2,16 @@
 // connection. Game data always comes from the network.
 const CACHE = 'shell-v1'
 
-self.addEventListener('install', () => self.skipWaiting())
+self.addEventListener('install', (event) => {
+  self.skipWaiting()
+  event.waitUntil((async () => {
+    const page = await fetch('/')
+    const files = (await page.clone().text()).match(/\/assets\/[^"]+/g) ?? []
+    const cache = await caches.open(CACHE)
+    await cache.put('/', page)
+    await cache.addAll(files)
+  })())
+})
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()))
 
 self.addEventListener('fetch', (event) => {

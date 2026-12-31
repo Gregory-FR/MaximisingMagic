@@ -50,19 +50,16 @@ await db.executeMultiple(`
     user_id TEXT NOT NULL REFERENCES users(id),
     deck_id TEXT NOT NULL REFERENCES decks(id),
     seat INTEGER NOT NULL,
-    life INTEGER NOT NULL,
-    poison INTEGER NOT NULL DEFAULT 0,
-    commander_damage TEXT NOT NULL DEFAULT '{}',
     PRIMARY KEY (game_id, user_id)
   );
   CREATE INDEX IF NOT EXISTS game_players_user ON game_players(user_id);
 `)
 
-/** Adds a column to databases created before it existed. */
-async function addColumn(table: string, column: string, type: string) {
+async function hasColumn(table: string, column: string) {
   const { rows } = await db.execute(`PRAGMA table_info(${table})`)
-  if (!rows.some((row) => row.name === column)) await db.execute(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`)
+  return rows.some((row) => row.name === column)
 }
-await addColumn('game_players', 'poison', 'INTEGER NOT NULL DEFAULT 0')
-await addColumn('game_players', 'commander_damage', `TEXT NOT NULL DEFAULT '{}'`)
-await addColumn('games', 'final_turn', 'INTEGER')
+if (!await hasColumn('games', 'final_turn')) await db.execute('ALTER TABLE games ADD COLUMN final_turn INTEGER')
+for (const column of ['life', 'poison', 'commander_damage']) {
+  if (await hasColumn('game_players', column)) await db.execute(`ALTER TABLE game_players DROP COLUMN ${column}`)
+}

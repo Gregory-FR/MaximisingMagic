@@ -4,7 +4,7 @@ import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
 import { after, before, test } from 'node:test'
 import WebSocket from 'ws'
-import { isOut, type Deck, type Game, type Stats, type User } from '../shared/types.ts'
+import { HISTORY_PAGE, isOut, type Deck, type Game, type GameResult, type PastGame, type Stats, type User } from '../shared/types.ts'
 
 process.env.DATABASE_URL = `file:${mkdtempSync(`${tmpdir()}/magic-`)}/test.db`
 const { buildServer } = await import('../server/app.ts')
@@ -44,8 +44,12 @@ async function table(prefix: string, size: number) {
   return { players, host, guests, game }
 }
 
-const lives = (players: { id: string }[], ...life: number[]) =>
-  players.map((p, seat) => ({ userId: p.id, life: life[seat], seat, poison: 0, commanderDamage: {} }))
+const win = (winnerId: string | null, extra: Partial<GameResult> = {}): GameResult =>
+  ({ winnerId, finalTurn: null, finishedAt: Date.now(), ...extra })
+const send = async (who: { token: string }, gameId: string, result: unknown) =>
+  (await call(who.token, 'PUT', `/games/${gameId}/result`, result)).status
+const history = async (who: { token: string }, query = ''): Promise<PastGame[]> =>
+  (await call(who.token, 'GET', `/history${query}`)).body
 
 test('accounts: duplicate names, wrong passwords and missing tokens are refused', async () => {
   await player('Jace')
@@ -65,8 +69,8 @@ test('decks: only Scryfall images, and only your own decks', async () => {
   assert.equal((await call(a.token, 'POST', '/games', { deckId: b.deckId, startingLife: 40 })).status, 400)
 })
 
-test('a full game: join, live life totals, winner, standings', async () => {
-  const { players, host, guests, game } = await table('full', 4)
+test('a full game: join, start, one result from the hub, history for everyone', async () => {
+  const { host, guests, game } = await table('full', 4)
   const socket = new WebSocket(`ws://${base}/live`)
   const seen: Game[] = []
   socket.on('open', () => socket.send(JSON.stringify({ token: guests[0].token, gameId: game.id })))
@@ -80,36 +84,24 @@ test('a full game: join, live life totals, winner, standings', async () => {
   }
   await until((g) => g.status === 'lobby' && g.players.length === 4)
 
+  assert.equal(await send(host, game.id, win(host.id)), 409)
   assert.equal((await call(guests[0].token, 'POST', `/games/${game.id}/start`)).status, 403)
-  assert.equal((await call(host.token, 'POST', `/games/${game.id}/start`)).status, 204)
+  const started = await call(host.token, 'POST', `/games/${game.id}/start`)
+  assert.equal(started.body.players.length, 4)
+  assert.equal((await call(host.token, 'POST', `/games/${game.id}/start`)).status, 200)
   await until((g) => g.status === 'active')
-
-  const state = lives(players, 40, 33, 40, -2)
-  assert.equal((await call(guests[0].token, 'PUT', `/games/${game.id}/table`, state)).status, 403)
-  assert.equal((await call(host.token, 'PUT', `/games/${game.id}/table`, state.slice(1))).status, 400)
-  assert.equal((await call(host.token, 'PUT', `/games/${game.id}/table`, state)).status, 204)
-  await until((g) => g.players[1].life === 33 && g.players[3].life === -2)
-
-  const [attacker, victim] = [host.id, guests[0].id]
-  const hit = (counters: object) => state.map((s) => s.userId === victim ? { ...s, ...counters } : s)
-  const save = async (table: unknown) => (await call(host.token, 'PUT', `/games/${game.id}/table`, table)).status
-  assert.equal(await save(hit({ commanderDamage: { [victim]: 3 } })), 400)
-  assert.equal(await save(hit({ commanderDamage: { stranger: 3 } })), 400)
-  assert.equal(await save(hit({ poison: -1 })), 400)
-  assert.equal(await save(hit({ poison: 4, commanderDamage: { [attacker]: 7 } })), 204)
-  await until((g) => g.players[1].poison === 4 && g.players[1].commanderDamage[attacker] === 7)
 
   const late = await player('late')
   assert.equal((await call(late.token, 'POST', '/games/join', { code: game.code, deckId: late.deckId })).status, 409)
-  assert.equal((await call(guests[0].token, 'GET', '/games/current')).body.id, game.id)
 
   const turn = async (who: { token: string }, value: unknown) =>
     (await call(who.token, 'PUT', `/games/${game.id}/turn`, { turn: value })).status
   assert.equal(await turn(host, 9), 409)
-  const finish = { winnerId: guests[0].id, table: state }
-  assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, { ...finish, winnerId: late.id })).status, 400)
-  assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, finish)).status, 204)
-  assert.equal((await call(host.token, 'POST', `/games/${game.id}/finish`, finish)).status, 409)
+  assert.equal(await send(guests[0], game.id, win(guests[0].id)), 403)
+  assert.equal(await send(host, game.id, win(late.id)), 400)
+  assert.equal(await send(host, game.id, win(guests[0].id, { finalTurn: 0 })), 400)
+  assert.equal(await send(host, game.id, {}), 400)
+  assert.equal(await send(host, game.id, win(guests[0].id)), 204)
   await until((g) => g.status === 'finished' && g.winnerId === guests[0].id && g.finalTurn === null)
   assert.equal(await turn(guests[1], 9), 403)
   assert.equal(await turn(guests[0], 0), 400)
@@ -117,25 +109,68 @@ test('a full game: join, live life totals, winner, standings', async () => {
   await until((g) => g.finalTurn === 9)
   socket.close()
 
+  for (const who of [host, ...guests]) {
+    const [past, ...rest] = await history(who)
+    assert.equal(rest.length, 0)
+    assert.equal(past.finalTurn, 9)
+    assert.equal(past.winnerId, guests[0].id)
+    assert.deepEqual(past.players.map((p) => [p.username, p.deckName]),
+      [0, 1, 2, 3].map((n) => [`full${n}`, `full${n}'s commander`]))
+  }
+  assert.deepEqual(await history(late), [])
+
   const stats: Stats = (await call(host.token, 'GET', '/stats')).body
   assert.equal(stats.standings.length, 4)
   assert.deepEqual([stats.standings[0].username, stats.standings[0].wins, stats.standings[0].games], ['full1', 1, 1])
   assert.deepEqual([stats.decks[0].games, stats.decks[0].wins], [1, 0])
-  assert.equal(stats.recent[0].players.length, 4)
-  assert.equal(stats.recent[0].finalTurn, 9)
   const stranger: Stats = (await call(late.token, 'GET', '/stats')).body
   assert.deepEqual(stranger.standings.map((s) => [s.username, s.games]), [['late', 0]])
 })
 
-test('draws and abandoned games give nobody a win', async () => {
-  const { players, host, game } = await table('draw', 2)
+test('resending a result never records a game twice or changes the winner', async () => {
+  const { host, guests, game } = await table('resend', 2)
   await call(host.token, 'POST', `/games/${game.id}/start`)
-  await call(host.token, 'POST', `/games/${game.id}/finish`, { winnerId: null, table: lives(players, 0, 0) })
+  const result = win(host.id)
+  const statuses = await Promise.all(Array.from({ length: 5 }, () => send(host, game.id, result)))
+  assert.deepEqual(statuses, [204, 204, 204, 204, 204])
+  assert.equal(await send(host, game.id, { ...result, finalTurn: 7 }), 204)
+  assert.equal(await send(host, game.id, result), 204)
+  assert.equal(await send(host, game.id, win(guests[0].id)), 409)
+  const past = await history(guests[0])
+  assert.deepEqual(past.map((g) => [g.winnerId, g.finalTurn]), [[host.id, 7]])
+})
+
+test('a late result still counts after its host has moved on, at a sensible time', async () => {
+  const { host, game } = await table('tardy', 2)
+  await call(host.token, 'POST', `/games/${game.id}/start`)
+  await call(host.token, 'POST', '/games', { deckId: host.deckId, startingLife: 40 })
+  assert.equal(await send(host, game.id, win(host.id, { finishedAt: Date.now() + 1e12 })), 204)
+  const [past] = await history(host)
+  assert.ok(past.finishedAt <= Date.now())
+})
+
+test('draws and abandoned games give nobody a win', async () => {
+  const { host, game } = await table('draw', 2)
+  await call(host.token, 'POST', `/games/${game.id}/start`)
+  assert.equal(await send(host, game.id, win(null)), 204)
   const next: Game = (await call(host.token, 'POST', '/games', { deckId: host.deckId, startingLife: 40 })).body
   await call(host.token, 'POST', `/games/${next.id}/leave`)
   const { standings }: Stats = (await call(host.token, 'GET', '/stats')).body
   assert.deepEqual(standings.map((s) => [s.games, s.wins]), [[1, 0], [1, 0]])
   assert.equal((await call(host.token, 'GET', '/games/current')).body, null)
+})
+
+test('history comes in pages, newest first', async () => {
+  const { host, guests: [guest] } = await table('pages', 2)
+  for (let i = 0; i < HISTORY_PAGE + 2; i++) {
+    const game: Game = (await call(host.token, 'POST', '/games', { deckId: host.deckId, startingLife: 40 })).body
+    await call(guest.token, 'POST', '/games/join', { code: game.code, deckId: guest.deckId })
+    await call(host.token, 'POST', `/games/${game.id}/start`)
+    await send(host, game.id, win(host.id, { finalTurn: i + 1 }))
+  }
+  const first = await history(guest)
+  const second = await history(guest, `?before=${first.at(-1)!.finishedAt}`)
+  assert.deepEqual([...first, ...second].map((g) => g.finalTurn), Array.from({ length: HISTORY_PAGE + 2 }, (_, i) => HISTORY_PAGE + 2 - i))
 })
 
 test('a table cannot be overfilled by simultaneous scans', async () => {
