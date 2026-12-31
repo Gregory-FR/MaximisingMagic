@@ -20,8 +20,8 @@ function claim(limits: [key: string, max: number][]) {
 
 export const claimSignUp = (address: string) => claim([[`signup ${address}`, LIMITS.perAddress]])
 
-export function claimLogIn(address: string, username: string) {
-  const account = username.toLowerCase().slice(0, 40)
+export function claimLogIn(address: string, usernameKey: string) {
+  const account = usernameKey.slice(0, 40)
   return claim([
     [`login ${address}`, LIMITS.perAddress],
     [`account ${account}`, LIMITS.guessesPerAccount],

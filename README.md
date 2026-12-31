@@ -21,6 +21,10 @@ npm run dev
 Open http://localhost:5173. Browsers only allow the camera on `https://` or
 `localhost`, so on other devices on your network type the game code instead.
 
+Data is kept in `data/postgres` by a built-in Postgres, so there is nothing else to
+install. To back it up, stop the server and copy that folder. An older
+`data/magic.db` is no longer used and is left alone.
+
 `npm test` type-checks and tests the server. `npm run build && npm start` runs the production version on port 3000.
 
 ## Put it online
@@ -31,8 +35,8 @@ Run a single instance: live updates are held in that server's memory.
 
 Data must live somewhere permanent. Either:
 
-- mount a disk at `/app/data`, or
-- set `DATABASE_URL` and `DATABASE_AUTH_TOKEN` to a hosted libSQL database such as Turso, for hosts without a disk.
+- set `DATABASE_URL` to a hosted Postgres database (`postgres://…`), the choice for going public, or
+- mount a disk at `/app/data` to use the built-in database, for testing.
 
 ## iPhone
 

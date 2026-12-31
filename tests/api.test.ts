@@ -1,14 +1,13 @@
 import assert from 'node:assert/strict'
-import { mkdtempSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
-import { tmpdir } from 'node:os'
 import { after, before, test } from 'node:test'
 import WebSocket from 'ws'
 import { HISTORY_PAGE, isOut, type Deck, type Game, type GameResult, type PastGame, type Stats, type User } from '../shared/types.ts'
 
-process.env.DATABASE_URL = `file:${mkdtempSync(`${tmpdir()}/magic-`)}/test.db`
+process.env.DATABASE_URL = process.env.TEST_DATABASE_URL ?? 'memory:'
 const { buildServer } = await import('../server/app.ts')
 const { LIMITS } = await import('../server/limits.ts')
+const { db } = await import('../server/db.ts')
 const server = buildServer()
 let base = ''
 
@@ -16,7 +15,7 @@ before(async () => {
   await new Promise<void>((done) => server.listen(0, done))
   base = `localhost:${(server.address() as AddressInfo).port}`
 })
-after(() => { server.closeAllConnections(); server.close(); setTimeout(() => process.exit(), 200).unref() })
+after(async () => { server.closeAllConnections(); server.close(); await db.close(); setTimeout(() => process.exit(), 200).unref() })
 
 async function call(token: string, method: string, path: string, body?: unknown) {
   const res = await fetch(`http://${base}/api${path}`, {
@@ -215,6 +214,62 @@ test('a table cannot be overfilled by simultaneous scans', async () => {
   const results = await Promise.all(extra.map((p) =>
     call(p.token, 'POST', '/games/join', { code: game.code, deckId: p.deckId })))
   assert.deepEqual(results.map((r) => r.status).sort(), [200, 409, 409])
+})
+
+test('hosting twice at once leaves exactly one open game', async () => {
+  const host = await player('doubletap')
+  const results = await Promise.all(Array.from({ length: 6 }, () =>
+    call(host.token, 'POST', '/games', { deckId: host.deckId, startingLife: 40 })))
+  assert.deepEqual(results.map((r) => r.status), [200, 200, 200, 200, 200, 200])
+  const open = await db.query(`SELECT id FROM games WHERE host_id = $1 AND status = 'lobby'`, [host.id])
+  assert.equal(open.length, 1)
+})
+
+test('joining and leaving while the host starts never changes a started game', async () => {
+  await Promise.all(Array.from({ length: 8 }, async (_, n) => {
+    const { host, guests, game } = await table(`race${n}x`, 3)
+    const extra = await player(`race${n}extra`)
+    const [start, join, leave] = await Promise.all([
+      call(host.token, 'POST', `/games/${game.id}/start`),
+      call(extra.token, 'POST', '/games/join', { code: game.code, deckId: extra.deckId }),
+      call(guests[0].token, 'POST', `/games/${game.id}/leave`),
+    ])
+    assert.equal(start.status, 200)
+    const seated = (start.body as Game).players.map((p) => p.userId)
+    assert.equal(seated.includes(extra.id), join.status === 200)
+    assert.equal(seated.includes(guests[0].id), leave.status !== 204)
+  }))
+})
+
+test('two different results at once: one is kept and the other refused', async () => {
+  const { host, guests, game } = await table('clash', 2)
+  await call(host.token, 'POST', `/games/${game.id}/start`)
+  const statuses = await Promise.all([send(host, game.id, win(host.id)), send(host, game.id, win(guests[0].id))])
+  assert.deepEqual([...statuses].sort(), [204, 409])
+  assert.equal((await history(host))[0].winnerId, statuses[0] === 204 ? host.id : guests[0].id)
+})
+
+test('the database itself refuses impossible records', async () => {
+  const { host, guests, game } = await table('rules', 2)
+  await call(host.token, 'POST', `/games/${game.id}/start`)
+  const outsider = await player('outsider')
+  const finish = (winner: string) => db.query(
+    `UPDATE games SET status = 'finished', winner_id = $1, finished_at = now() + interval '1 minute' WHERE id = $2`, [winner, game.id])
+  await assert.rejects(finish(outsider.id), /games_winner_played/)
+  await assert.rejects(db.query('UPDATE game_players SET deck_id = $1 WHERE game_id = $2 AND user_id = $3',
+    [outsider.deckId, game.id, guests[0].id]), /foreign key/)
+  await assert.rejects(db.query('UPDATE games SET winner_id = $1 WHERE id = $2', [host.id, game.id]), /check constraint/)
+})
+
+test('malformed ids and text are refused politely', async () => {
+  const { token, deckId } = await player('garbage')
+  assert.equal((await call(token, 'POST', '/games/nonsense/start')).status, 404)
+  assert.equal((await call(token, 'POST', '/games', { deckId: 'nonsense', startingLife: 40 })).status, 400)
+  assert.equal((await call(token, 'POST', '/games/join', { code: 'ABC\0EF', deckId })).status, 404)
+  assert.equal((await call(token, 'POST', '/decks', { commander: { name: 'a\0b' } })).status, 400)
+  assert.equal((await call(token, 'DELETE', '/decks/nonsense')).status, 204)
+  assert.equal((await call(token, 'GET', '/history?before=1e300')).status, 200)
+  assert.equal((await call('', 'POST', '/login', { username: 'a\0b', password: 'correct horse' })).status, 400)
 })
 
 test('guests can leave the lobby, and strangers cannot see a game', async () => {

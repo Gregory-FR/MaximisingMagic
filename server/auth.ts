@@ -8,6 +8,9 @@ import { claimLogIn, claimSignUp } from './limits.ts'
 const derive = promisify(scrypt) as (password: string, salt: Buffer, length: number) => Promise<Buffer>
 const SESSION_MS = 180 * 24 * 60 * 60 * 1000
 
+/** Matches names whatever their capitals or accent encoding. */
+export const usernameKey = (username: string) => username.normalize('NFKC').toLowerCase()
+
 const hashToken = (token: string) => createHash('sha256').update(token).digest('hex')
 
 async function hashPassword(password: string) {
@@ -22,16 +25,14 @@ async function checkPassword(password: string, stored: string) {
 
 async function openSession(user: User) {
   const token = randomBytes(32).toString('base64url')
-  await db.execute({
-    sql: 'INSERT INTO sessions (token_hash, user_id, created_at) VALUES (?, ?, ?)',
-    args: [hashToken(token), user.id, Date.now()],
-  })
+  await db.query('INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)',
+    [hashToken(token), user.id, new Date(Date.now() + SESSION_MS)])
   return { token, user }
 }
 
 function credentials(body: unknown) {
   const { username, password } = (body ?? {}) as Record<string, unknown>
-  if (typeof username !== 'string' || typeof password !== 'string') {
+  if (typeof username !== 'string' || typeof password !== 'string' || username.includes('\0')) {
     throw new HttpError(400, 'Enter a username and password.')
   }
   // Bounded so nobody can make the server hash megabytes.
@@ -47,20 +48,18 @@ export async function signUp(body: unknown, address: string) {
   if (password.length < 8) throw new HttpError(400, 'Use at least 8 characters for your password.')
   claimSignUp(address)
   const user = { id: randomUUID(), username }
-  const { rowsAffected } = await db.execute({
-    sql: 'INSERT INTO users (id, username, password_hash, created_at) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING',
-    args: [user.id, username, await hashPassword(password), Date.now()],
-  })
-  if (!rowsAffected) throw new HttpError(409, 'That username is taken.')
+  const [added] = await db.query(
+    `INSERT INTO users (id, username, username_key, password_hash) VALUES ($1, $2, $3, $4)
+     ON CONFLICT (username_key) DO NOTHING RETURNING id`,
+    [user.id, username, usernameKey(username), await hashPassword(password)])
+  if (!added) throw new HttpError(409, 'That username is taken.')
   return openSession(user)
 }
 
 export async function logIn(body: unknown, address: string) {
   const { username, password } = credentials(body)
-  const undo = claimLogIn(address, username)
-  const { rows: [row] } = await db.execute({
-    sql: 'SELECT id, username, password_hash FROM users WHERE username = ?', args: [username],
-  })
+  const undo = claimLogIn(address, usernameKey(username))
+  const [row] = await db.query('SELECT id, username, password_hash FROM users WHERE username_key = $1', [usernameKey(username)])
   if (!row || !(await checkPassword(password, String(row.password_hash)))) {
     throw new HttpError(401, 'Wrong username or password.')
   }
@@ -70,14 +69,12 @@ export async function logIn(body: unknown, address: string) {
 
 export async function userForToken(token: unknown): Promise<User | null> {
   if (typeof token !== 'string' || !token) return null
-  const { rows: [row] } = await db.execute({
-    sql: `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
-          WHERE s.token_hash = ? AND s.created_at > ?`,
-    args: [hashToken(token), Date.now() - SESSION_MS],
-  })
+  const [row] = await db.query(
+    `SELECT u.id, u.username FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = $1 AND s.expires_at > now()`, [hashToken(token)])
   return row ? { id: String(row.id), username: String(row.username) } : null
 }
 
 export async function logOut(token: string) {
-  await db.execute({ sql: 'DELETE FROM sessions WHERE token_hash = ?', args: [hashToken(token)] })
+  await db.query('DELETE FROM sessions WHERE token_hash = $1', [hashToken(token)])
 }

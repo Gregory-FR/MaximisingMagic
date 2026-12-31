@@ -54,7 +54,8 @@ export function buildServer() {
   api.get('/stats', async (_req, res) => { res.json(await games.getStats(me(res).id)) })
 
   api.get('/history', async (req, res) => {
-    res.json(await games.getHistory(me(res).id, Number(req.query.before) || Number.MAX_SAFE_INTEGER))
+    const before = new Date(Number(req.query.before) || NaN)
+    res.json(await games.getHistory(me(res).id, isNaN(before.getTime()) ? null : before))
   })
   api.get('/games/current', async (_req, res) => { res.json(await games.currentGame(me(res).id)) })
   api.post('/games', async (req, res) => {

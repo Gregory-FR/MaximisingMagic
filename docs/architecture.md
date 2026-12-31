@@ -1,6 +1,6 @@
 # Architecture
 
-Status: **built**, apart from the Postgres move and the items under "Known problems".
+Status: **built**, apart from the items under "Known problems".
 
 ## Goal
 
@@ -49,26 +49,47 @@ address it sees can be faked.
 
 ## Database
 
-- **Testing:** the current SQLite file. One server process only.
-- **Launch:** hosted Postgres. It allows many writers and more than one server.
+Postgres everywhere, with the same schema and queries:
+
+- **On your own PC and in tests:** PGlite, a Postgres that runs inside the server and
+  saves to `data/postgres`. One process only: two would lose data, so `server/db.ts`
+  locks the folder and refuses the second.
+- **Public:** a hosted Postgres, chosen by setting `DATABASE_URL`.
+
+| Table | One row per | Notes |
+| --- | --- | --- |
+| `users` | account | `username_key` keeps names unique whatever their capitals |
+| `sessions` | signed-in device | Token hash only. Expired rows are removed daily |
+| `decks` | deck | Archived, never deleted, so past games keep their commander |
+| `games` | game | Status, winner, final turn, start and finish times |
+| `game_players` | player in a game | Deck and seat |
+
+The database itself refuses a winner who did not play, a deck owned by someone else,
+two players in one seat, a finished game with no finish time, and two open games for
+one host.
+
+Joining, leaving, starting and finishing lock that one `games` row, so changes to a
+table take turns and tables never wait for each other.
+
+To change the schema, add the next numbered file to `server/migrations/`. Never edit
+one that is on `main`. Each runs once, in order, when the server starts.
 
 ## Measured
 
-Local test, 4 cores, SQLite file, 200 tables of 4. No network delay, so these show
-that nothing fails or blocks, not what players will see in production.
+Local test, 4 cores, 200 tables of 4. No network delay, so these show that nothing
+fails or blocks, not what players will see in production.
 
-| Scenario | Failures | Median | Slowest |
+| Scenario | Failures | Postgres 16: median, slowest | Built-in: median, slowest |
 | --- | --- | --- | --- |
-| 200 hubs send results at once | 0 of 200 | 313 ms | 546 ms |
-| The same 200 sent again | 0 of 200 | 114 ms | 216 ms |
-| 800 players open history at once | 0 of 800 | 374 ms | 1,122 ms |
+| 200 hubs send results at once | 0 of 200 | 263 ms, 326 ms | 483 ms, 771 ms |
+| The same 200 sent again | 0 of 200 | 142 ms, 167 ms | 290 ms, 547 ms |
+| 800 players open history at once | 0 of 800 | 314 ms, 456 ms | 856 ms, 1,631 ms |
 
-Afterwards every player had exactly one correct game.
+Afterwards every player had exactly one correct game. With 100,000 games stored, one
+player's history took 1.7 ms and standings 2.2 ms.
 
 ## Known problems to fix
 
-- **A second process using the SQLite file can crash the server** with
-  `database is locked`.
 - **Lobby updates and sign-in limits are held in one server's memory**, which
   prevents a second server.
 - Hosting, joining and starting a game need a connection.
